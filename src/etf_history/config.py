@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).parents[2]
+DEFAULT_FUNDS = "DFEV,AVES,GS-VALOR-BR"  # order = dashboard order
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,7 @@ def load() -> Settings:
         db_path=Path(env.get("ETF_HISTORY_DB", data_dir / "etf.db")).expanduser(),
         data_dir=data_dir,
         seeds_dir=Path(env.get("ETF_HISTORY_SEEDS_DIR", REPO_ROOT / "seeds")).expanduser(),
-        funds=tuple(f.strip().upper() for f in env.get("ETF_HISTORY_FUNDS", "DFEV,AVES").split(",") if f.strip()),
+        funds=tuple(f.strip().upper() for f in env.get("ETF_HISTORY_FUNDS", DEFAULT_FUNDS).split(",") if f.strip()),
         sec_user_agent=env.get("ETF_HISTORY_SEC_USER_AGENT", ""),
         sync_from=env.get("ETF_HISTORY_SYNC_FROM", ""),
         telegram_token=env.get("ETF_HISTORY_TELEGRAM_TOKEN", ""),

@@ -1,13 +1,16 @@
 # etf-history
 
 Daily holdings history of two emerging-markets value ETFs — **DFEV** (Dimensional, since its inception in April
-2022) and **AVES** (Avantis, collected daily from 2026-10-22, with sparser history back to 2021) — with dashboards
-to analyze their Brazilian companies (every class and ADR of a company grouped together): share count evolution,
+2022) and **AVES** (Avantis, collected daily from 2026-10-22, with sparser history back to 2021) — and of the
+Brazilian value index **Giant Valor Brasil** (Giant Steps, tracked by the XVAL11 ETF; fund code `GS-VALOR-BR`,
+collected daily from 2026-12) — with dashboards to analyze their Brazilian companies (every class and ADR of a company grouped together): share count evolution,
 changes between two dates, composition, per-company details with both funds together, and both funds side by side ("Compare funds").
 
 Sources: Dimensional's public daily files (`tools-blob.dimensional.com/etf/YYYYMMDD/DFEV.csv`) and Avantis's
-fund data API (`avantisinvestors.com/fund/808/fundData?type=holdings`). Avantis only publishes the latest day, so
-AVES history exists only from the day collection started: keep the daily job running.
+fund data API (`avantisinvestors.com/fund/808/fundData?type=holdings`), and Giant Steps's index portfolio CSV
+(`files.gscap.com.br/download/etf/value/carteiras`: weights and theoretical share counts, no values). Avantis and
+Giant Steps only publish the latest day, so AVES and GS-VALOR-BR history exists only from the day collection
+started: keep the daily job running.
 
 ## Running
 
@@ -92,8 +95,8 @@ systemctl --user daemon-reload && systemctl --user enable --now etf-history-sync
 uv run etf-history dashboard          # reads the local copy
 ```
 
-The copy is also the backup of the Pi: AVES daily files can't be downloaded again, and the database can be rebuilt
-from `data/raw` with `etf-history reload`. Save the Pi's `.env` (Telegram token) yourself; `sync` doesn't copy it.
+The copy is also the backup of the Pi: AVES and GS-VALOR-BR daily files can't be downloaded again, and the
+database can be rebuilt from `data/raw` with `etf-history reload`. Save the Pi's `.env` (Telegram token) yourself; `sync` doesn't copy it.
 
 Once the Pi collects, don't run `catch-up` on the dashboard machine: the next copy overwrites its database.
 
@@ -137,7 +140,7 @@ and `ExecStart` otherwise. To move the downloaded history to another machine, co
 - SQLite database at `data/etf.db` (~20 MB), Brazilian holdings only: `snapshot` (one row per downloaded day),
   `holding` (one row per position), `missing_day` (holidays without a file), `meta`.
 - Original files with every holding, compressed, in `data/raw/daily/<FUND>/YYYY/` (DFEV ~135 MB; AVES ~100 KB
-  per day), plus AVES history in `data/raw/archive/` and `data/raw/nport/` (~5 MB).
+  per day; GS-VALOR-BR ~1 KB per day), plus AVES history in `data/raw/archive/` and `data/raw/nport/` (~5 MB).
 - `seeds/securities.csv` (ADRs of Brazilian companies and their share ratios) and `seeds/company_aliases.csv`
   (companies whose B3 code changed). A new Brazilian ADR in the fund must be added to `securities.csv`.
 - Only companies with shares on B3 are stored (plus their ADRs); BDRs of issuers listed abroad (JBS NV, XP…) are
@@ -150,5 +153,5 @@ The code is licensed under the [GNU AGPL v3.0 or later](LICENSE). If you modify 
 network service (e.g. a public dashboard), you must make the source code of your modifications available to its
 users.
 
-The license covers the code, not the data. Holdings data belongs to Dimensional Fund Advisors and Avantis
-Investors (American Century) and is subject to their terms of use. The files in `tests/fixtures/` are small excerpts used only for testing.
+The license covers the code, not the data. Holdings data belongs to Dimensional Fund Advisors, Avantis
+Investors (American Century) and Giant Steps Capital, and is subject to their terms of use. The files in `tests/fixtures/` are small excerpts used only for testing.

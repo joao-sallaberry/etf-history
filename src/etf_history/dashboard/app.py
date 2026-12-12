@@ -1,3 +1,4 @@
+import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
@@ -26,7 +27,10 @@ def overview():
     weight, weight0 = totals.loc[last_day, "br_weight"], totals.loc[first_day, "br_weight"]
     c2.metric("Brazil weight in the fund", f"{weight:.2%}", f"{(weight - weight0) * 100:+.2f} pp {since}")
     value, value0 = totals.loc[last_day, "br_value_usd"], totals.loc[first_day, "br_value_usd"]
-    c3.metric("Value in Brazilian companies", f"US$ {value / 1e6:,.1f}M", f"{value / value0 - 1:+.1%} {since}")
+    if pd.notna(value) and pd.notna(value0) and value0:  # the Giant Steps index has weights only
+        c3.metric("Value in Brazilian companies", f"US$ {value / 1e6:,.1f}M", f"{value / value0 - 1:+.1%} {since}")
+    else:
+        c3.metric("Value in Brazilian companies", "—", help="The source publishes weights only, no values.")
 
     data.sources_note(totals.reset_index())
     color = data.series_colors()[0]

@@ -16,7 +16,7 @@ for f in funds:
     for code, label in zip(comp[f]["company"], comp[f]["company_label"], strict=True):
         labels.setdefault(code, label)
 # Options: largest on each fund's last day first (funds in order), then everything held in the period.
-last_days = [df[df["as_of"] == df["as_of"].max()].sort_values("value_usd", ascending=False) for df in comp.values()]
+last_days = [df[df["as_of"] == df["as_of"].max()].sort_values("weight", ascending=False) for df in comp.values()]
 options = list(dict.fromkeys([c for df in last_days for c in df["company"]] + sorted(labels, key=labels.get)))
 if not options:
     st.info("No Brazilian company in the period.")
@@ -52,7 +52,7 @@ for f in held:
         else None,
         help=data.SHARES_HELP,
     )
-    c2.metric(f"{f} · Value", f"US$ {last['value_usd'] / 1e6:,.2f}M")
+    c2.metric(f"{f} · Value", "—" if pd.isna(last["value_usd"]) else f"US$ {last['value_usd'] / 1e6:,.2f}M")
     c3.metric(f"{f} · Weight within Brazil", f"{last['weight_br']:.2%}")
 data.sources_note(pd.concat(c.values()))
 
@@ -98,7 +98,12 @@ for f in held:
     by_sec[f] = pivot.reindex(c[f]["as_of"]).fillna(0)
 # Same color for a ticker in every fund's chart: largest on the last days first.
 tickers = (
-    pd.concat([s.iloc[-1] for s in by_sec.values()]).groupby(level=0).sum().sort_values(ascending=False).index.tolist()
+    # rename(None): pandas 3.0 fails to concat Series named after different days (funds' last days differ)
+    pd.concat([s.iloc[-1].rename(None) for s in by_sec.values()])
+    .groupby(level=0)
+    .sum()
+    .sort_values(ascending=False)
+    .index.tolist()
 )
 keep = tickers if len(tickers) <= data.MAX_SERIES else tickers[: data.MAX_SERIES - 1]  # rest folds into "Other"
 colors = data.color_map(keep)

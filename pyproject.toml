@@ -1,7 +1,7 @@
 [project]
 name = "etf-history"
 version = "0.1.0"
-description = "Daily holdings history of emerging-markets value ETFs (DFEV, AVES) with Streamlit dashboards"
+description = "Daily holdings history of value ETFs and indexes (DFEV, AVES, Giant Valor Brasil) with Streamlit dashboards"
 license = "AGPL-3.0-or-later"
 requires-python = ">=3.12"
 # Collection needs only these (pure Python: runs on a 32-bit Raspberry Pi 1); the dashboard is an extra because

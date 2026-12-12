@@ -58,6 +58,13 @@ class Refs:
             "share_ratio": override.share_ratio if override else 1.0,
         }
 
+    def classify_ticker(self, ticker: str) -> dict:
+        """`classify` for a B3 ticker without ISIN (Giant Steps index): company = the 4-letter code after aliases,
+        kind unit for 11, right for 1/2/9/12 (subscription rights and receipts), else share."""
+        code, suffix = ticker[:4], ticker[4:]
+        kind = "unit" if suffix == "11" else "right" if suffix in ("1", "2", "9", "12") else "share"
+        return {"country": "BR", "company": self.aliases.get(code, code), "kind": kind, "share_ratio": 1.0}
+
     def is_brazilian(self, isin: str | None) -> bool:
         """Stored in the database: listed on B3 (BR ISIN) or an ADR of a company with shares on B3. BDRs are
         excluded: their issuers (JBS NV, Carrefour SA, XP) are listed abroad and only have a receipt on B3."""

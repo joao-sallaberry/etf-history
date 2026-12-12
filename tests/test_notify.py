@@ -145,3 +145,27 @@ def test_set_dotenv_replaces_the_key(tmp_path):
     env.write_text('A="1"\nETF_HISTORY_TELEGRAM_CHAT_ID="old"\n')
     config.set_dotenv("ETF_HISTORY_TELEGRAM_CHAT_ID", "123", env)
     assert env.read_text() == 'A="1"\nETF_HISTORY_TELEGRAM_CHAT_ID="123"\n'
+
+
+def test_index_stays_out_of_joint_sections(conn):
+    start = DAY - timedelta(days=20)
+    put(conn, "DFEV", start, {"PETR": 100})
+    put(conn, "DFEV", DAY, {"PETR": 120})
+    put(conn, "AVES", start, {"PETR": 50})
+    put(conn, "AVES", DAY, {"PETR": 60})
+    put(conn, "GS-VALOR-BR", start, {"PETR": 10, "GOAU": 10})  # index: weights move, share counts only on rebalances
+    put(conn, "GS-VALOR-BR", DAY, {"PETR": 10, "TEND": 10})
+    r = notify.trades(conn, ["DFEV", "AVES", "GS-VALOR-BR"], DAY)
+    assert set(r.bought) == {("bought", "PETR")}  # GS-VALOR-BR's unchanged PETR does not block the joint buy
+    assert "GS-VALOR-BR" not in r.bought[("bought", "PETR")]
+    assert ("entry", "GS-VALOR-BR", "TEND") in r.entries and ("exit", "GS-VALOR-BR", "GOAU") in r.exits
+    assert "Both bought" in notify.render(r)
+
+
+def test_company_without_name_has_a_bare_label(conn):
+    start = DAY - timedelta(days=20)
+    put(conn, "GS-VALOR-BR", start, {"PETR": 10})
+    put(conn, "GS-VALOR-BR", DAY, {"PETR": 10, "TEND": 10})
+    conn.execute("update holding set name = null where fund = 'GS-VALOR-BR'")
+    r = notify.trades(conn, ["GS-VALOR-BR"], DAY)
+    assert r.entries[("entry", "GS-VALOR-BR", "TEND")] == "TEND (GS-VALOR-BR)"

@@ -86,10 +86,12 @@ def _backfill(conn, settings: config.Settings, refs_: refs.Refs, fund: str, sinc
 
 
 def _latest(conn, settings: config.Settings, refs_: refs.Refs, fund: str) -> dict[str, int]:
-    """Sources without history (Avantis): load the day currently published."""
+    """Sources without history (Avantis, Giant Steps): load the day currently published."""
     try:
         with http.client() as client:
-            result = sources.avantis.ingest_latest(conn, client, fund=fund, data_dir=settings.data_dir, refs=refs_)
+            result = sources.for_fund(fund).ingest_latest(
+                conn, client, fund=fund, data_dir=settings.data_dir, refs=refs_
+            )
     except Exception as exc:
         log.error("%s latest: %s", fund, exc)
         return {"error": 1}
@@ -98,7 +100,7 @@ def _latest(conn, settings: config.Settings, refs_: refs.Refs, fund: str) -> dic
 
 
 def _collect(conn, settings: config.Settings, refs_: refs.Refs, fund: str, since: date, until: date) -> dict[str, int]:
-    if sources.for_fund(fund) is sources.avantis:
+    if sources.latest_only(fund):
         return _latest(conn, settings, refs_, fund)
     return _backfill(conn, settings, refs_, fund, since, until)
 
@@ -127,7 +129,7 @@ def backfill_daily(
 ):
     """Download daily holdings from newest to oldest, skipping days already loaded. Resumable.
 
-    Avantis funds have no history to download: only the latest day is loaded."""
+    Avantis funds and the Giant Steps index have no history to download: only the latest day is loaded."""
     settings, conn = _setup()
     r = _refs(conn, settings)
     errors = 0
@@ -150,7 +152,7 @@ def fetch_daily(
     r = _refs(conn, settings)
     errors = 0
     for f in _funds(settings, fund):
-        if day and sources.for_fund(f) is sources.avantis:
+        if day and sources.latest_only(f):
             typer.echo(f"{f}: the source only publishes the latest day; run without --day")
             errors += 1
         elif day:

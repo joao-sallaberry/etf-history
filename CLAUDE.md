@@ -1,7 +1,8 @@
 # etf-history
 
 Daily holdings history of emerging-markets value ETFs — **DFEV** (Dimensional Emerging Markets Value ETF) and
-**AVES** (Avantis Emerging Markets Value ETF) — with Streamlit dashboards of their Brazilian companies. Only
+**AVES** (Avantis Emerging Markets Value ETF) — and of the Brazilian **Giant Valor Brasil** index (Giant Steps,
+tracked by the XVAL11 ETF; fund code **GS-VALOR-BR**), with Streamlit dashboards of their Brazilian companies. Only
 Brazilian holdings go into the database; the raw files keep everything. Collection and storage in Python (uv),
 SQLite in a single file. Collection runs on a Raspberry Pi 1 Model B (`raspberrypi.local`, DHCP, user `joao`, 32-bit
 ARMv6, 512 MB) with a systemd user timer; the dashboard runs elsewhere on a copy of `data/`.
@@ -22,14 +23,17 @@ src/etf_history/
                         BEST_SOURCE (one snapshot per day)
   notify.py             morning report: joint buys/sells over 30 days, entries/exits, collection health, seeds
   telegram.py           Bot API: send (split at 4096 chars), chats (getUpdates); errors never carry the token
-  refs.py               seeds → Refs: is_brazilian(isin), classify(isin) → country/company/kind/share_ratio
+  refs.py               seeds → Refs: is_brazilian(isin), classify(isin) → country/company/kind/share_ratio,
+                        classify_ticker(ticker) for sources without ISIN (GS-VALOR-BR)
   http.py               httpx with retry; 404 → None
   dates.py              today() in São Paulo time, weekdays_backwards
   tickers.py            br_ticker(isin): BRPETRACNPR6 → PETR4
-  sources/__init__.py   fund → source module registry (for_fund; unlisted tickers are Dimensional)
+  sources/__init__.py   fund → source module registry (for_fund; unlisted tickers are Dimensional), latest_only,
+                        is_index
   sources/common.py     Result, brazilian() filter and unseeded() check shared by every source
   sources/dimensional.py  URL, daily CSV parser, ingest_day, reload_raw
   sources/avantis.py    Avantis JSON API: parser, ingest_latest (latest day only), reload_raw
+  sources/giantsteps.py Giant Valor Brasil index CSV (GS-VALOR-BR): parser, ingest_latest (latest day only), reload_raw
   sources/wayback.py    AVES history from Wayback captures of the fund page (source 'archive')
   sources/nport.py      AVES quarter-end history from SEC N-PORT filings (source 'nport')
   dashboard/
@@ -40,7 +44,8 @@ seeds/
   securities.csv        ADRs of Brazilian companies, foreign BDRs and known non-stored issuers (XP…): country,
                         company, share_ratio (+ evidence)
   company_aliases.csv   issuer codes that changed (EMBR → EMBJ, ARZZ → AZZA, RRRP → BRAV, NTCO → NATU)
-tests/                  parsers, refs, tickers, database load; fixtures/ with real excerpts (DFEV 2022/2026, AVES 2026)
+tests/                  parsers, refs, tickers, database load; fixtures/ with real excerpts (DFEV 2022/2026, AVES 2026,
+                        GS-VALOR-BR 2026-12-10)
 deploy/                 systemd user units: morning catch-up + notify (09:00), evening catch-up (21:00), dashboard,
                         sync of the Pi's data/ (09:30/21:30, dashboard machine)
 data/                   (git-ignored) etf.db, raw/daily/<FUND>/<YYYY>/<YYYYMMDD>.csv.gz (.json.gz for AVES),
@@ -53,9 +58,11 @@ data/                   (git-ignored) etf.db, raw/daily/<FUND>/<YYYY>/<YYYYMMDD>
 uv sync --extra dashboard                     # pandas/plotly/streamlit are the `dashboard` extra; plain `uv sync`
                                               # installs collection only (32-bit ARM: no pyarrow wheels)
 uv run etf-history init                       # create the database
-uv run etf-history backfill-daily             # from yesterday back to the fund's inception; resumable (AVES: latest day)
+uv run etf-history backfill-daily             # from yesterday back to the fund's inception; resumable
+                                              # (AVES, GS-VALOR-BR: latest day)
 uv run etf-history backfill-daily --since 2025-01-01 --until 2025-06-30
-uv run etf-history fetch-daily [--day YYYY-MM-DD]   # one day, or the missing days of the last week (no --day for AVES)
+uv run etf-history fetch-daily [--day YYYY-MM-DD]   # one day, or the missing days of the last week (no --day for
+                                                    # AVES/GS-VALOR-BR)
 uv run etf-history catch-up                   # daily job: every missing day
 uv run etf-history backfill-history           # AVES past: Wayback captures + N-PORT filings; resumable (~3 min)
 uv run etf-history status [--gaps]            # days per fund, date range, missing days
@@ -79,7 +86,7 @@ uv run ruff check src tests && uv run ruff format src tests
 | `ETF_HISTORY_DATA_DIR` | `<repo>/data` | database and raw files |
 | `ETF_HISTORY_DB` | `$ETF_HISTORY_DATA_DIR/etf.db` | SQLite file |
 | `ETF_HISTORY_SEEDS_DIR` | `<repo>/seeds` | seeds |
-| `ETF_HISTORY_FUNDS` | `DFEV,AVES` | funds to collect, comma-separated |
+| `ETF_HISTORY_FUNDS` | `DFEV,AVES,GS-VALOR-BR` | funds (and indexes) to collect, comma-separated; order = dashboard order |
 | `ETF_HISTORY_SEC_USER_AGENT` | (empty) | `"Name email"` contact SEC requires; N-PORT download is skipped (error) without it |
 | `ETF_HISTORY_TELEGRAM_TOKEN` | (empty) | bot token from @BotFather (secret: only in the Pi's `.env`) |
 | `ETF_HISTORY_TELEGRAM_CHAT_ID` | (empty) | chat that gets the report (`telegram-chat-id` writes it); without token and id `notify` only logs |
@@ -116,6 +123,24 @@ uv run ruff check src tests && uv run ruff format src tests
 - Inception 2021-09-28. History before daily collection comes from the two sources below; `snapshot.source` tells
   them apart. Several sources may hold the same day.
 
+## Source: Giant Steps index portfolio (GS-VALOR-BR)
+
+- URL: `https://files.gscap.com.br/download/etf/value/carteiras` (`URL` in `sources/giantsteps.py`), no
+  authentication or bot block (the XP Asset site and API of the XVAL11 ETF, `xpasset.com.br/wp-json/portfolio/v1/
+  etf/XVAL11`, and the `gscap.com.br` pages refuse automated clients; CVM CDA has XVAL11's holdings under ~90 days
+  of confidentiality). Served as `<YYYYMMDD>_carteira.csv`; **only the latest day** (`?data=`/`?date=` are
+  ignored, path variants 404), so like AVES a day not fetched while it is the latest one is lost. On Saturday
+  2026-12-12 it held 2026-12-10 (Last-Modified Friday 15:31 UTC).
+- Columns: `data, ativo, setor, peso, quantidade`; 60 rows. `ativo` = B3 ticker (no ISIN, no name), `setor` in
+  English GICS-like labels (not stored), `peso` = fraction (sums to 1, stored as `weight`), `quantidade` = the
+  **index's theoretical share count**, not XVAL11's (it implies ~R$50M against XVAL11's ~R$22M net assets);
+  presumably constant between monthly rebalances (to be confirmed once a few days are collected). No prices:
+  `value_usd`/`value_local` are NULL.
+- `isin` and `name` NULL; `key` = ticker; company = ticker[:4] after `company_aliases.csv`, kind from the suffix
+  (`Refs.classify_ticker`: 11 = unit, 1/2/9/12 = right, else share), share_ratio 1. Every line is stored (all B3).
+- `INDEX = True` in the module (`sources.is_index`): the report keeps GS-VALOR-BR out of the joint buy/sell sections
+  (theoretical share counts, not trades), but lists its entries/exits (rebalances).
+
 ## Source: Wayback Machine captures of the AVES page (`archive`)
 
 - The fund page `avantis-investments/avantis-emerging-markets-value-etf/` (and its `trading-details/`) embeds the
@@ -150,6 +175,8 @@ uv run ruff check src tests && uv run ruff format src tests
   their full line; the rest fold into one `Recent: …` line at the end of the section (company codes,
   grouped by fund for entries/exits), and the title count says how many are new (`(5, 1 new)`). `--dry-run`/`--as-of`
   print on any day.
+- Joint sections ("Both/All funds bought/sold", splits) compare funds only: indexes (`sources.is_index`,
+  GS-VALOR-BR) are left out there but get their own Entered/Exited lines (rebalances).
 - Window: each fund's last 30 days, from its first day ≥ last day − 30 to its last day up to the morning (Dimensional
   lags 1–2 days, Avantis 1). A fund with fewer than 2 days there is left out ("not enough data"); joint sections
   need 2+ funds compared.
@@ -206,6 +233,7 @@ uv run ruff check src tests && uv run ruff format src tests
   2026-07-29), daily from 2026-10-22; 62–82 Brazilian lines per day. Unseeded Brazilian ADRs found through
   Avantis/N-PORT country (ITUB, ASAI, SID, BAK, CBD, GET, TIMB) are now in the seed (DFEV never held them).
 - 79 Brazilian securities from 68 companies on 2026-10-08; no unseeded Brazilian ADR warnings.
+- GS-VALOR-BR (2026-12-12): daily collection on the Pi from 2026-12-12; 60 companies on 2026-12-10.
 
 ## Conventions
 
@@ -219,6 +247,8 @@ uv run ruff check src tests && uv run ruff format src tests
 - Dashboards: fixed 8-color categorical palette in `dashboard/data.py` (color follows the company in selection
   order, at most 8 series per chart; the rest folds into "Other"); increases/decreases in blue/red; one y axis
   per chart; hover on every chart. Dates shown as YYYY-MM-DD.
+- Dashboard lists and tables are ordered by weight (proportional to value within a fund's day, and the only measure
+  GS-VALOR-BR has); value metrics show "—" and company labels are the bare code when the source has no values/names.
 - One snapshot per day in the dashboard: `data.BEST_SOURCE` picks daily > archive > nport; `holdings`,
   `companies` and `fund_totals` carry a `source` column. Line charts put dots only on non-daily points
   (`data.source_markers`) and pages call `data.sources_note(df)`, so sparse AVES history never passes for a daily

@@ -1,7 +1,7 @@
-"""Morning report: what every fund bought or sold over the last 30 days, entries/exits, collection health and
-unseeded Brazilian securities. Sent on weekday mornings only. Stateless: the report is rebuilt each morning, and
-items not in the report of the previous weekday are marked new and listed in full; the rest fold into one
-"Recent" line per section.
+"""Morning report: what every fund bought or sold over the last 30 days (joint sections: funds only, not the
+Giant Steps index), entries/exits, collection health and unseeded Brazilian securities. Sent on weekday mornings
+only. Stateless: the report is rebuilt each morning, and items not in the report of the previous weekday are marked
+new and listed in full; the rest fold into one "Recent" line per section.
 
 Collection code: standard library only (runs on the Pi 1).
 """
@@ -74,7 +74,7 @@ def _names(conn: sqlite3.Connection, fund: str, day: date) -> dict[str, str]:
         "order by local",
         (fund, day.isoformat()),
     )
-    return {company: name for company, name, _ in rows}
+    return {company: name for company, name, _ in rows if name}  # the Giant Steps index has no names
 
 
 def window(days: list[date], as_of: date) -> tuple[date, date] | None:
@@ -136,17 +136,20 @@ def trades(conn: sqlite3.Connection, funds: list[str], as_of: date) -> Report:
         report.windows.append(Window(fund, first, last))
         before[fund], after[fund] = _shares(conn, fund, first), _shares(conn, fund, last)
         names = _names(conn, fund, first) | _names(conn, fund, last) | names  # first fund's naming wins
-    compared = [w.fund for w in report.windows]
-    for company in sorted({c for f in compared for c in (*before[f], *after[f])}):
-        pairs = {f: (before[f].get(company, 0.0), after[f].get(company, 0.0)) for f in compared}
+    windowed = [w.fund for w in report.windows]
+    compared = [f for f in windowed if not sources.is_index(f)]  # joint sections: funds only
+    for company in sorted({c for f in windowed for c in (*before[f], *after[f])}):
+        everywhere = {f: (before[f].get(company, 0.0), after[f].get(company, 0.0)) for f in windowed}
         label = f"{company} · {names.get(company, '')}".rstrip(" ·")
-        detail = ", ".join(f"{f} {_describe(*p)}" for f, p in pairs.items() if p != (0.0, 0.0))
-        kinds = {f: change(*p) for f, p in pairs.items()}
-        for f, kind in kinds.items():
+        for f, p in everywhere.items():
+            kind = change(*p)
             if kind in ("entry", "exit"):
                 (report.entries if kind == "entry" else report.exits)[(kind, f, company)] = f"{label} ({f})"
         if len(compared) < 2:
             continue
+        pairs = {f: everywhere[f] for f in compared}
+        detail = ", ".join(f"{f} {_describe(*p)}" for f, p in pairs.items() if p != (0.0, 0.0))
+        kinds = {f: change(*p) for f, p in pairs.items()}
         if _event(list(pairs.values())):
             report.events[("event", company)] = f"{label}: {detail}"
         elif all(k in ("entry", "up") for k in kinds.values()):
@@ -182,8 +185,10 @@ def health(conn: sqlite3.Connection, funds: list[str], as_of: date, *, check_cat
 def _parser(fund: str, source: str):
     if source == "nport":
         return lambda data, refs: nport.parse(data, refs, fund=fund)
-    if source == "archive" or sources.for_fund(fund) is avantis:  # Wayback captures are stored in the API shape
+    if source == "archive":  # Wayback captures are stored in the Avantis API shape
         return lambda data, refs: avantis.parse(data, refs, fund=fund)
+    if sources.latest_only(fund):
+        return lambda data, refs: sources.for_fund(fund).parse(data, refs, fund=fund)
     return lambda data, refs: sources.dimensional.parse(data, refs)
 
 
@@ -265,7 +270,7 @@ def render(report: Report) -> str:
     parts = [f"etf-history · {report.as_of:%Y-%m-%d}", f"Last {WINDOW_DAYS} days: {funds or 'no data'}"]
     if report.sparse:
         parts.append(f"Not enough data in the window: {', '.join(report.sparse)}")
-    every = "Both" if len(report.windows) == 2 else "All funds"
+    every = "Both" if sum(not sources.is_index(w.fund) for w in report.windows) == 2 else "All funds"
     # Green/red: buys and entries/sells and exits.
     for title, items in [
         (f"🟢 {every} bought", report.bought),

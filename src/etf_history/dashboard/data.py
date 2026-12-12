@@ -77,24 +77,26 @@ def holdings(fund: str) -> pd.DataFrame:
 
 
 def _company_labels(df: pd.DataFrame) -> dict[str, str]:
-    """'PETR · PETROLEO BRASILEIRO SA', named after the latest local share line (else any line)."""
+    """'PETR · PETROLEO BRASILEIRO SA', named after the latest local share line (else any line); just the code
+    when no line has a name (Giant Steps index)."""
     ordered = df.assign(local=df["kind"].isin(["share", "unit", "bdr"])).sort_values(["local", "as_of"])
-    names = ordered.groupby("company")["name"].last()
-    return {code: f"{code} · {name}" for code, name in names.items()}
+    names = ordered.dropna(subset=["name"]).groupby("company")["name"].last()
+    labels = {code: f"{code} · {name}" for code, name in names.items()}
+    return {code: labels.get(code, code) for code in df["company"].unique()}
 
 
 @st.cache_data(ttl=600)
 def companies(fund: str) -> pd.DataFrame:
     """One row per (day, company): local-share equivalents, value, weight in the fund and within Brazil."""
-    df = holdings(fund).sort_values("value_usd", ascending=False)
+    df = holdings(fund).sort_values("weight", ascending=False)
     out = df.groupby(["as_of", "source", "company", "company_label"], as_index=False).agg(
         shares_eq=("shares_eq", "sum"),
-        value_usd=("value_usd", "sum"),
+        value_usd=("value_usd", lambda s: s.sum(min_count=1)),  # NaN, not 0, for the index (no values)
         weight=("weight", "sum"),
         securities=("ticker", lambda s: ", ".join(dict.fromkeys(s))),
     )
     out["weight_br"] = out["weight"] / out.groupby("as_of")["weight"].transform("sum")
-    return out.sort_values(["as_of", "value_usd"], ascending=[True, False]).reset_index(drop=True)
+    return out.sort_values(["as_of", "weight"], ascending=[True, False]).reset_index(drop=True)
 
 
 @st.cache_data(ttl=600)
@@ -113,7 +115,7 @@ def fund_totals(fund: str) -> pd.DataFrame:
 
 def company_options(df: pd.DataFrame) -> list[str]:
     """Company labels, largest on the last day first, then everything that was ever held."""
-    last = df[df["as_of"] == df["as_of"].max()].sort_values("value_usd", ascending=False)
+    last = df[df["as_of"] == df["as_of"].max()].sort_values("weight", ascending=False)
     return list(dict.fromkeys(last["company_label"].tolist() + sorted(df["company_label"].unique())))
 
 
