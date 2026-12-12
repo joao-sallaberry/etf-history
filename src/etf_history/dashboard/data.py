@@ -165,6 +165,11 @@ def sidebar(*, fund_picker: bool = True) -> Selection | None:
     if "period_start" not in ss:  # first run of the session
         ss.preset = DEFAULT_PRESET
         ss.period_start, ss.period_end = _preset_range(DEFAULT_PRESET, first, last)
+    elif ss.preset:  # follow the picked fund's days (another fund may have a shorter history)
+        ss.period_start, ss.period_end = _preset_range(ss.preset, first, last)
+    else:  # dates typed by hand: keep them, clamped to the fund's days (date_input rejects values out of range)
+        ss.period_start = min(max(ss.period_start, first), last)
+        ss.period_end = min(max(ss.period_end, first), last)
 
     def apply_preset():
         if ss.preset:  # clicking the selected pill again deselects it: keep the dates

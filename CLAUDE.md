@@ -265,7 +265,8 @@ uv run ruff check src tests && uv run ruff format src tests
   the page runs; pages call `data.selection()` and filter with `sel.filter(df)`. Default period: last month;
   shortcuts (`PRESETS`: last week/month/3 months/year, all time) count back from the last day with a file and
   fill both dates; editing a date by hand clears the shortcut. The period snaps to days with a
-  file (start → next file day, end → previous one). "Changes between dates" compares the period's first and last
+  file (start → next file day, end → previous one). Switching funds reapplies the picked shortcut to the new fund's
+  days (or clamps hand-typed dates to them): `date_input` raises on a value outside its min/max. "Changes between dates" compares the period's first and last
   day. Don't add per-page date pickers.
 - Page widgets whose options depend on the period (company pickers) reset when the options change, so the pick is
   kept in a plain `st.session_state` entry (`company`, `evolution_companies`) and passed back as `index`/`default`.
