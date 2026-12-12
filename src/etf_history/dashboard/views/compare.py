@@ -71,6 +71,7 @@ for f in funds:  # the first fund's naming wins (Avantis names carry "COMMON STO
 table = pd.DataFrame({"company_label": pd.Series(labels)})
 for f in funds:
     table[f] = last[f]["weight_br"].reindex(table.index) * 100
+table["sum"] = table[funds].sum(axis=1)  # not held = 0
 groups = {"All": table.index, f"In {every} ({len(both)})": list(both)}
 groups |= {f"Only {f} ({len(held[f] - both)})": list(held[f] - both) for f in funds}
 group = st.pills("Show", list(groups), default="All", key="compare_group") or "All"
@@ -91,6 +92,9 @@ st.dataframe(
             for f in funds
         },
         "diff": st.column_config.NumberColumn(f"{funds[-1]} − {funds[0]} (pp)", format="%+.2f"),
+        "sum": st.column_config.NumberColumn(
+            f"Sum of the {len(funds)} funds (%)", format="%.2f", help="Not held counts as 0."
+        ),
     },
 )
 

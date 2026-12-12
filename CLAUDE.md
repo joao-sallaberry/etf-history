@@ -257,6 +257,7 @@ uv run ruff check src tests && uv run ruff format src tests
   `data.sidebar(fund_picker=False)` there, so the period covers any fund's days. On "Compare funds" each fund is read
   on its own snapshots (`data.snap_period`: last day up to the period end; for changes, its first day inside the
   period, so sparse history never credits the period with an earlier trade), and the column headers say which dates.
+  Its "Weight within Brazil by company" table ends with the sum over every fund (not held = 0).
   "Company" draws one line per fund over the period (shares and value as change since each fund's first day in it,
   actual number on hover) and one "shares by security" chart per fund (ticker colors shared; Avantis writes `PBR.A`,
   Dimensional `PBR/A`). Fund colors are palette slots in `ETF_HISTORY_FUNDS` order (also the fund picker order; first
