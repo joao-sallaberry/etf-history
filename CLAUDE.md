@@ -202,9 +202,9 @@ uv run ruff check src tests && uv run ruff format src tests
   SEDOL → identifier → description, suffixed `#2` if repeated in the same file.
 - **What is stored ("Brazilian"):** companies with shares on B3 — every `BR…` ISIN **except BDRs** (`BDR` at
   chars 6:9: JBS NV, Carrefour SA, Éxito are listed abroad and only have a receipt on B3) plus the ADRs listed in
-  `seeds/securities.csv` with country `BR` (PBR, VALE, TIMB…). Issuers listed abroad with only a BDR in Brazil
-  (XP, PAGS, STNE, INTR, AURA, Sigma) are not stored even though Avantis marks them `BRAZIL`; they are in the seed
-  with their foreign country so they don't trigger warnings. A **new ADR of a Brazilian company is dropped until
+  `seeds/securities.csv` with country `BR` (PBR, VALE, TIMB…). Issuers listed abroad with at most a BDR in
+  Brazil (XP, PAGS, STNE, INTR, AURA, Sigma, Patria, Nexa) are not stored even though Avantis marks them `BRAZIL`;
+  they are in the seed with their foreign country so they don't trigger warnings. A **new ADR of a Brazilian company is dropped until
   it is added to the seed**; ingest logs `possible Brazilian security not in seeds/securities.csv` for an unseeded
   line named like a stored line of the same file or with Avantis `country = BRAZIL`. After editing a seed, any
   download command (or `etf-history seed`) notices the hash change and re-parses the raw files.
